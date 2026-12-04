@@ -420,6 +420,13 @@ oauth:
     clientId: ''
     clientSecret: ''
     callbackUrl: 'http://127.0.0.1:8000/api/stc/oauth/linuxdo/callback'
+  arityflow:
+    enabled: false
+    baseUrl: ''
+    clientId: ''
+    clientSecret: ''
+    callbackUrl: 'http://127.0.0.1:8000/api/stc/oauth/arityflow/callback'
+    keyName: 'SillyTavern'
 
 email:
   enabled: false

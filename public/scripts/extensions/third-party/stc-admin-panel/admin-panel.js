@@ -904,7 +904,7 @@ async function renderOAuthTab(container) {
         <div class="stc-form-row"><label>Client ID:</label>
           <input class="stc-oauth-clientid" data-provider="${id}" type="text" value="${esc(oauthConfig[id]?.clientId || '')}"></div>
         <div class="stc-form-row"><label>Client Secret:</label>
-          <input class="stc-oauth-secret" data-provider="${id}" type="password" value="${esc(oauthConfig[id]?.clientSecret || '')}"></div>
+          <input class="stc-oauth-secret" data-provider="${id}" type="password" value="${esc(oauthConfig[id]?.clientSecret || '')}" placeholder="${oauthConfig[id]?.hasClientSecret ? '已配置，留空不修改' : ''}"></div>
         <div class="stc-form-row"><label>Callback URL:</label>
           <input class="stc-oauth-callback" data-provider="${id}" type="text" value="${esc(oauthConfig[id]?.callbackUrl || '')}" placeholder="留空则自动生成"></div>
         ${extra}
@@ -936,6 +936,15 @@ async function renderOAuthTab(container) {
            <div class="stc-form-row"><label>Token URL:</label>
            <input class="stc-oauth-tokenurl" data-provider="linuxdo" type="text" value="${esc(oauthConfig.linuxdo?.tokenUrl || 'https://connect.linux.do/oauth2/token')}" placeholder="https://connect.linux.do/oauth2/token"></div>`
       )}
+      ${renderProvider('arityflow', 'ArityFlow OAuth + API', 'fa-solid fa-key', '#22c55e',
+          `<div class="stc-form-row"><label>平台地址:</label>
+           <input class="stc-oauth-baseurl" data-provider="arityflow" type="text" value="${esc(oauthConfig.arityflow?.baseUrl || '')}" placeholder="https://arityflow.example.com"></div>
+           <div class="stc-form-row"><label>Key 名称:</label>
+           <input class="stc-oauth-keyname" data-provider="arityflow" type="text" maxlength="50" value="${esc(oauthConfig.arityflow?.keyName || 'SillyTavern')}" placeholder="SillyTavern"></div>
+           <div style="font-size:.78em;color:#aaa;line-height:1.6;margin:8px 0 4px">
+             平台需允许 scope：<code>profile:read email:read keys:manage</code>。授权成功后会自动创建或取回该用户的 API Key。
+           </div>`
+      )}
       <style>
         .stc-form-row { display:flex;align-items:center;gap:10px;margin-bottom:10px }
         .stc-form-row label { width:120px;font-size:.85em;color:#aaa;flex-shrink:0 }
@@ -964,6 +973,10 @@ async function renderOAuthTab(container) {
                 ...(provider === 'linuxdo' ? {
                     authUrl: row('stc-oauth-authurl'),
                     tokenUrl: row('stc-oauth-tokenurl'),
+                } : {}),
+                ...(provider === 'arityflow' ? {
+                    baseUrl: row('stc-oauth-baseurl'),
+                    keyName: row('stc-oauth-keyname'),
                 } : {}),
             };
             try {

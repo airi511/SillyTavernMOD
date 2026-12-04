@@ -17,6 +17,7 @@ router.get('/public-pages', (req, res) => {
         enableOAuthGithub: !!getStcConfig('oauth.github.enabled', false),
         enableOAuthDiscord: !!getStcConfig('oauth.discord.enabled', false),
         enableOAuthLinuxdo: !!getStcConfig('oauth.linuxdo.enabled', false),
+        enableOAuthArityflow: !!getStcConfig('oauth.arityflow.enabled', false),
         purchaseLink: getStcConfig('purchaseLink', ''),
     });
 });

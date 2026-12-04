@@ -91,6 +91,14 @@ export function ensureDefaultConfig() {
                 tokenUrl: 'https://connect.linux.do/oauth2/token',
                 userInfoUrl: 'https://connect.linux.do/api/user',
             },
+            arityflow: {
+                enabled: false,
+                baseUrl: '',
+                clientId: '',
+                clientSecret: '',
+                callbackUrl: '',
+                keyName: 'SillyTavern',
+            },
         },
         email: {
             enabled: false,

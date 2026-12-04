@@ -4,6 +4,7 @@
 let userExtInfo = null;
 let isAdmin = false;
 let adminPanelModule = null;
+let _enableOAuthArityflow = false;
 
 // ── Lightweight CSRF helper ───────────────────────────────────
 let _csrfToken = null;
@@ -335,6 +336,7 @@ jQuery(async () => {
         if (cfgResp.ok) {
             const cfg = await cfgResp.json();
             _purchaseLink = cfg.purchaseLink || '';
+            _enableOAuthArityflow = !!cfg.enableOAuthArityflow;
             injectSiteNavLinks(cfg);
         }
     } catch (e) {
@@ -352,6 +354,23 @@ jQuery(async () => {
                 return; // stop further injection, user must renew first
             }
             injectUserInfo();
+
+            const arityflowResult = new URLSearchParams(window.location.search).get('arityflow');
+            if (arityflowResult) {
+                const messages = {
+                    bound: ['ArityFlow API 绑定成功！', 'success'],
+                    VAULT_REQUIRED: ['ArityFlow 授权成功，请先启用 API 密钥保险箱再完成绑定。', 'warning'],
+                    VAULT_LOCKED: ['ArityFlow 授权成功，请先解锁 API 密钥保险箱再完成绑定。', 'warning'],
+                    CUSTOM_CONFIG_CONFLICT: ['ArityFlow 授权成功，请在“我的账户”中确认切换 Custom API 配置。', 'warning'],
+                    ACCESS_DENIED: ['你已取消 ArityFlow 授权。', 'warning'],
+                };
+                const [message, level] = messages[arityflowResult] || ['ArityFlow 授权或绑定失败，请在“我的账户”中重试。', 'error'];
+                toastr[level](message);
+                if (arityflowResult === 'VAULT_REQUIRED' || arityflowResult === 'VAULT_LOCKED' || arityflowResult === 'CUSTOM_CONFIG_CONFLICT') {
+                    setTimeout(() => showUserPanel(), 600);
+                }
+            }
+
             // Show expiry warning toast if account expires within 5 days
             if (!_purchaseLink) {
                 fetch('/api/stc/public-config/public-pages')
@@ -738,8 +757,8 @@ function injectUserInfo() {
     new MutationObserver(syncReveal).observe(infoDiv, { attributes: true, attributeFilter: ['style'] });
     syncReveal();
 
-    // Inject nav link for all users with storage
-    if (userExtInfo.storage?.enabled) {
+    // Inject the account panel when storage or ArityFlow binding is available.
+    if (userExtInfo.storage?.enabled || _enableOAuthArityflow || (userExtInfo.arityflow && userExtInfo.arityflow.status !== 'unbound')) {
         injectUserStorageNavLink();
     }
 }
@@ -1095,6 +1114,39 @@ function buildUserPanelContent(purchaseLink = '') {
         </div>`;
     wrap.appendChild(vaultCard);
 
+    // ━━━━ 4c. ArityFlow API 绑定 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+    const arityflow = me.arityflow || { status: 'unbound' };
+    const arityflowCard = document.createElement('div');
+    arityflowCard.id = 'stc-arityflow-card';
+    arityflowCard.style.cssText = CARD;
+    const arityflowLabels = {
+        unbound: '未绑定',
+        bound: '已绑定',
+        pending_vault: '待启用/解锁保险箱',
+        pending_confirmation: '待确认切换',
+        error: '绑定失败',
+    };
+    const arityflowLabel = arityflowLabels[arityflow.status] || '未绑定';
+    const arityflowColor = arityflow.status === 'bound' ? '#2ecc71' : arityflow.status === 'error' ? '#e74c3c' : '#f39c12';
+    const arityflowHint = arityflow.status === 'bound'
+        ? `已绑定 Key：${esc(arityflow.keyName || 'SillyTavern')}${arityflow.boundAt ? ` · ${new Date(arityflow.boundAt).toLocaleString('zh-CN')}` : ''}`
+        : '授权后将自动创建或读取你的 ArityFlow API Key，并接入 Custom OpenAI-compatible 聊天源。';
+    arityflowCard.innerHTML = `
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">
+            <div style="font-weight:600;font-size:.88em;opacity:.7;display:flex;align-items:center;gap:6px">
+                <i class="fa-solid fa-key"></i> ArityFlow API
+            </div>
+            <div id="stc-arityflow-badge" style="padding:3px 10px;border-radius:20px;font-size:.78em;font-weight:600;color:${arityflowColor};
+                background:rgba(127,127,127,.12);border:1px solid rgba(127,127,127,.3);display:inline-flex;align-items:center;gap:5px">
+                <i class="fa-solid ${arityflow.status === 'bound' ? 'fa-circle-check' : 'fa-link'}"></i> ${arityflowLabel}
+            </div>
+        </div>
+        <div id="stc-arityflow-hint" style="font-size:.8em;opacity:.6;line-height:1.5">
+            ${arityflowHint}
+        </div>
+        <div id="stc-arityflow-actions" style="display:flex;gap:8px;flex-wrap:wrap"></div>`;
+    wrap.appendChild(arityflowCard);
+
     // ━━━━ 5. Message area ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
     const msgArea = document.createElement('div');
     msgArea.id = 'stc-panel-msg';
@@ -1193,11 +1245,122 @@ function bindUserPanelButtons(content, popup) {
         } catch (e) { showMsg('请求失败: ' + e.message, false); }
     });
 
+    // ── ArityFlow API 绑定 ───────────────────────────────────
+    wireArityFlowCard(content, showMsg, popup);
+
     // ── API 密钥保险箱 ──────────────────────────────────────
     wireVaultCard(content, showMsg, popup);
 
     // ── 密码安全卡片 ─────────────────────────────────────────
     wirePasswordCard(content, showMsg, popup);
+}
+
+async function wireArityFlowCard(content, showMsg) {
+    const card = content.querySelector('#stc-arityflow-card');
+    if (!card) return;
+    const actions = card.querySelector('#stc-arityflow-actions');
+    const badge = card.querySelector('#stc-arityflow-badge');
+    const hint = card.querySelector('#stc-arityflow-hint');
+
+    const getState = () => userExtInfo?.arityflow || { status: 'unbound' };
+    const mkBtn = (id, label, icon, handler) => {
+        const button = document.createElement('button');
+        button.id = id;
+        button.className = 'menu_button';
+        button.style.cssText = 'padding:8px 14px;font-size:.85em;white-space:nowrap';
+        button.innerHTML = `<i class="fa-solid ${icon}"></i> ${label}`;
+        button.addEventListener('click', handler);
+        actions.appendChild(button);
+        return button;
+    };
+
+    const refreshProfile = async () => {
+        const response = await fetch('/api/stc/users/me-ext');
+        if (response.ok) userExtInfo = await response.json();
+    };
+
+    const retryBinding = async (allowSwitch = false) => {
+        const button = card.querySelector('#stc-arityflow-retry-btn');
+        if (button) {
+            button.disabled = true;
+            button.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> 绑定中...';
+        }
+        try {
+            const response = await fetch('/api/stc/arityflow/retry-binding', {
+                method: 'POST',
+                headers: await getCsrfHeaders(),
+                body: JSON.stringify({ allowSwitch }),
+            });
+            const data = await response.json();
+            if (!response.ok) throw new Error(data.error || `HTTP ${response.status}`);
+            await refreshProfile();
+            showMsg('ArityFlow API 绑定成功！即将刷新模型配置...');
+            render();
+            setTimeout(() => window.location.reload(), 800);
+        } catch (error) {
+            showMsg(error.message, false);
+            render();
+        }
+    };
+
+    const ensureVaultReady = async () => {
+        const response = await fetch('/api/stc/privacy-vault/status', {
+            method: 'POST', headers: await getCsrfHeaders(),
+        });
+        if (!response.ok) throw new Error('无法读取保险箱状态');
+        const status = await response.json();
+        if (status.requireForApiKeys && !status.enabled) {
+            showMsg('请先设置 API 密钥保险箱密码，再完成 ArityFlow 绑定。', false);
+            content.querySelector('#stc-vault-card')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            content.querySelector('#stc-vault-enable-btn')?.click();
+            return false;
+        }
+        if (status.enabled && !status.unlocked) {
+            showMsg('请先解锁 API 密钥保险箱，再完成 ArityFlow 绑定。', false);
+            content.querySelector('#stc-vault-card')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            content.querySelector('#stc-vault-unlock-btn')?.click();
+            return false;
+        }
+        return true;
+    };
+
+    const startAuthorization = async () => {
+        try {
+            if (!await ensureVaultReady()) return;
+            const confirmed = window.confirm('授权将创建或读取你的 ArityFlow API Key，并可能切换当前 Custom API 配置。是否继续？');
+            if (!confirmed) return;
+            window.location.href = '/api/stc/oauth/arityflow?mode=bind';
+        } catch (error) {
+            showMsg(error.message, false);
+        }
+    };
+
+    const render = () => {
+        const state = getState();
+        actions.innerHTML = '';
+        const labels = {
+            unbound: '未绑定', bound: '已绑定', pending_vault: '待启用/解锁保险箱',
+            pending_confirmation: '待确认切换', error: '绑定失败',
+        };
+        badge.innerHTML = `<i class="fa-solid ${state.status === 'bound' ? 'fa-circle-check' : 'fa-link'}"></i> ${labels[state.status] || '未绑定'}`;
+        badge.style.color = state.status === 'bound' ? '#2ecc71' : state.status === 'error' ? '#e74c3c' : '#f39c12';
+        hint.textContent = state.status === 'bound'
+            ? `已绑定 Key：${state.keyName || 'SillyTavern'}${state.boundAt ? ` · ${new Date(state.boundAt).toLocaleString('zh-CN')}` : ''}`
+            : '授权后将自动创建或读取你的 ArityFlow API Key，并接入 Custom OpenAI-compatible 聊天源。';
+
+        if (state.status === 'pending_vault') {
+            mkBtn('stc-arityflow-vault-btn', '前往保险箱', 'fa-shield-halved', () => {
+                content.querySelector('#stc-vault-card')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            });
+            mkBtn('stc-arityflow-retry-btn', '重试绑定', 'fa-rotate-right', () => retryBinding(false));
+        } else if (state.status === 'pending_confirmation') {
+            mkBtn('stc-arityflow-retry-btn', '确认切换并重试', 'fa-check', () => retryBinding(true));
+        } else {
+            mkBtn('stc-arityflow-bind-btn', state.status === 'bound' ? '重新授权并更新 Key' : '一键绑定 ArityFlow API', 'fa-key', startAuthorization);
+        }
+    };
+
+    render();
 }
 
 /**
@@ -1333,6 +1496,9 @@ async function wireVaultCard(content, showMsg, parentPopup) {
                 if (!r.ok || !d.success) throw new Error(d.message || '启用失败');
                 showMsg(`保险箱已启用，已加密密钥数：${d.encryptedCount ?? 0}`);
                 await refresh();
+                if (userExtInfo?.arityflow?.status === 'pending_vault') {
+                    content.querySelector('#stc-arityflow-retry-btn')?.click();
+                }
             } catch (e) { showMsg('启用失败：' + e.message, false); }
         });
 
@@ -1352,6 +1518,9 @@ async function wireVaultCard(content, showMsg, parentPopup) {
                 if (!r.ok || !d.success) throw new Error(d.message || '解锁失败');
                 showMsg('保险箱已解锁。');
                 await refresh();
+                if (userExtInfo?.arityflow?.status === 'pending_vault') {
+                    content.querySelector('#stc-arityflow-retry-btn')?.click();
+                }
             } catch (e) { showMsg('解锁失败：' + e.message, false); }
         });
 

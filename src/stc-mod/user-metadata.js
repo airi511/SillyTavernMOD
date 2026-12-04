@@ -162,7 +162,14 @@ ensureExitHook();
  * @property {string} [inviteCodeUsed] - Invite code used for registration
  * @property {boolean} [hasPassword] - Whether user has set a password (for OAuth users)
  * @property {number} [passwordSetAt] - Timestamp when password was set/updated
- * @property {string} [registrationMethod] - Registration method: 'local' | 'github' | 'discord' | 'linuxdo'
+ * @property {string} [registrationMethod] - Registration method: 'local' | 'github' | 'discord' | 'linuxdo' | 'arityflow'
+ * @property {Object} [arityflow] - Safe ArityFlow binding summary (never contains credentials)
+ * @property {string} [arityflow.status] - 'unbound' | 'bound' | 'pending_vault' | 'pending_confirmation' | 'error'
+ * @property {number} [arityflow.keyId] - ArityFlow API Key ID
+ * @property {string} [arityflow.keyName] - ArityFlow API Key display name
+ * @property {number} [arityflow.boundAt] - Binding timestamp
+ * @property {string} [arityflow.lastErrorCode] - Last binding error code
+ * @property {number} [arityflow.lastErrorAt] - Last binding error timestamp
  */
 
 /**
@@ -312,7 +319,7 @@ export function getUserStats(opts = {}) {
     const activeWindowDays = opts.activeWindowDays ?? 7;
     const meta = loadMetadata();
     if (!meta) return { total: 0, active: 0, inactive: 0, expired: 0, newToday: 0, activeWindowDays };
-    
+
     const now = Date.now();
     const activeThreshold = activeWindowDays * 24 * 60 * 60 * 1000;
     const startOfToday = new Date(); startOfToday.setHours(0, 0, 0, 0);

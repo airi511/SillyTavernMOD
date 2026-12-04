@@ -432,8 +432,16 @@ async function initConfig() {
     }
 
     const params = new URLSearchParams(location.search);
+    const arityflowTicket = params.get('arityflow_ticket');
+    if (arityflowTicket) {
+        const nameInput = document.getElementById('regName');
+        nameInput.value = 'ArityFlow用户';
+        nameInput.readOnly = true;
+        document.getElementById('regPassword').closest('.field').style.display = 'none';
+        window._arityflowTicket = arityflowTicket;
+    }
     const oauthData = params.get('oauth');
-    if (oauthData) {
+    if (oauthData && !arityflowTicket) {
         try {
             const data = JSON.parse(atob(oauthData));
             const nameInput = document.getElementById('regName');
@@ -532,6 +540,32 @@ document.getElementById('registerForm').addEventListener('submit', async () => {
     const btn = document.getElementById('registerBtn');
     btn.disabled = true;
     btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> 注册中...';
+
+    if (window._arityflowTicket) {
+        try {
+            const resp = await fetch('/api/stc/oauth/arityflow/complete-registration', {
+                method: 'POST', headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ ticket: window._arityflowTicket, inviteCode }),
+            });
+            const data = await resp.json();
+            if (data.success) {
+                const suffix = data.bindingStatus && data.bindingStatus !== 'bound'
+                    ? `（ArityFlow API 绑定待处理：${data.bindingStatus}）`
+                    : '';
+                showSuccess(`注册成功！${suffix}正在跳转...`);
+                setTimeout(() => { window.location.href = '/'; }, 1200);
+            } else {
+                showError(data.error || '注册失败');
+                btn.disabled = false;
+                btn.innerHTML = '<i class="fa-solid fa-user-plus"></i> 创建账号';
+            }
+        } catch {
+            showError('网络错误，请重试');
+            btn.disabled = false;
+            btn.innerHTML = '<i class="fa-solid fa-user-plus"></i> 创建账号';
+        }
+        return;
+    }
 
     if (window._oauthData) {
         try {

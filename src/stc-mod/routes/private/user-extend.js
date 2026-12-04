@@ -4,7 +4,6 @@
  */
 import express from 'express';
 import { promises as fsPromises } from 'fs';
-import fs from 'fs';
 import path from 'path';
 import storage from 'node-persist';
 import { getUserMeta, setUserMeta, getAllUserMeta, isUserExpired, deleteUserMeta, recordActivity, resolveActivityTime, getUserStats } from '../../user-metadata.js';
@@ -32,12 +31,12 @@ async function acquireUserDeletionLock(handle) {
     while (userDeletionLocks.has(handle)) {
         await userDeletionLocks.get(handle);
     }
-    
+
     // Create a new lock for this user
     let releaseFn;
     const lockPromise = new Promise(resolve => { releaseFn = resolve; });
     userDeletionLocks.set(handle, lockPromise);
-    
+
     // Return a release function that removes the lock
     return () => {
         userDeletionLocks.delete(handle);
@@ -55,19 +54,19 @@ async function deleteUserWithLock(handle) {
     if (!handle || handle === 'default-user') {
         return { success: false, error: 'Invalid or protected handle' };
     }
-    
+
     const release = await acquireUserDeletionLock(handle);
     try {
         // 1. Remove from SillyTavern user registry (node-persist)
         await storage.removeItem(toKey(handle));
-        
+
         // 2. Delete user data directory (chats, characters, backups, etc.)
         const dirs = getUserDirectories(handle);
         await fsPromises.rm(dirs.root, { recursive: true, force: true });
-        
+
         // 3. Remove STC extended metadata
         deleteUserMeta(handle);
-        
+
         return { success: true, error: '' };
     } catch (error) {
         return { success: false, error: error.message || 'Unknown error' };
@@ -93,6 +92,14 @@ router.get('/me-ext', (req, res) => {
         hasPassword: meta.hasPassword,
         passwordSetAt: meta.passwordSetAt,
         registrationMethod: meta.registrationMethod,
+        arityflow: meta.arityflow ? {
+            status: meta.arityflow.status || 'unbound',
+            keyId: meta.arityflow.keyId,
+            keyName: meta.arityflow.keyName,
+            boundAt: meta.arityflow.boundAt,
+            lastErrorCode: meta.arityflow.lastErrorCode,
+            lastErrorAt: meta.arityflow.lastErrorAt,
+        } : { status: 'unbound' },
         storage,
     });
 });
@@ -481,7 +488,7 @@ router.post('/delete-single', requireAdminMiddleware, async (req, res) => {
     try {
         const { handle } = req.body;
         const result = await deleteUserWithLock(handle);
-        
+
         if (result.success) {
             res.json({ success: true, message: `用户 ${handle} 已删除` });
         } else {

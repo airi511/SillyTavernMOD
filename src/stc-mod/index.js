@@ -107,6 +107,10 @@ export async function setupPublicRoutes(app) {
  * @param {import('express').Express} app
  */
 export async function setupPublicApi(app) {
+    // ArityFlow uses PKCE and must be registered before the generic :provider route.
+    const { router: arityFlowRouter } = await import('./routes/public/arityflow.js');
+    app.use('/api/stc/oauth', arityFlowRouter);
+
     // OAuth routes
     const { router: oauthRouter } = await import('./routes/public/oauth.js');
     app.use('/api/stc/oauth', oauthRouter);
@@ -194,6 +198,10 @@ export async function setupPrivateRoutes(app) {
     // Privacy vault (user API keys)
     const { router: privacyVaultRouter } = await import('./routes/private/privacy-vault.js');
     app.use('/api/stc/privacy-vault', privacyVaultRouter);
+
+    // ArityFlow binding retry
+    const { router: arityFlowRouter } = await import('./routes/private/arityflow.js');
+    app.use('/api/stc/arityflow', arityFlowRouter);
 
     // Password management (user)
     const { router: setPasswordRouter } = await import('./routes/private/set-password.js');
